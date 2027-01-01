@@ -1,3 +1,4 @@
+
 name: Build GlitchControls
 
 on:
@@ -22,13 +23,14 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Make Gradle executable
-        working-directory: GlitchControls
-        run: chmod +x gradlew
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.14'
 
       - name: Build Fabric mod
         working-directory: GlitchControls
-        run: ./gradlew build
+        run: gradle build
 
       - name: Upload mod JAR
         uses: actions/upload-artifact@v4
