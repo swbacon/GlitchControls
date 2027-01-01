@@ -1,0 +1,9 @@
+{
+  "required": true,
+  "package": "com.t3pyxl.glitchcontrols.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": ["ServerPlayNetworkHandlerMixin"],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

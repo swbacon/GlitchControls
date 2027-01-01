@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "glitchcontrols",
+  "version": "${version}",
+  "name": "Glitch Controls",
+  "description": "Server-side F and Shift+F ability controls for Glitch SMP.",
+  "environment": "server",
+  "entrypoints": {
+    "main": ["com.t3pyxl.glitchcontrols.GlitchControls"]
+  },
+  "mixins": ["glitchcontrols.mixins.json"],
+  "depends": {
+    "fabricloader": ">=0.18.0",
+    "minecraft": "1.21.11",
+    "java": ">=21",
+    "fabric-api": "*"
+  }
+}
