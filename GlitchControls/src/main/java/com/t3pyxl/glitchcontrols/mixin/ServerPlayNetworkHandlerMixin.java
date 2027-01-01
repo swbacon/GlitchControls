@@ -1,4 +1,3 @@
-p
 package com.t3pyxl.glitchcontrols.mixin;
 
 import net.minecraft.entity.Entity;
