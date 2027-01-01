@@ -1,9 +1,9 @@
+
 package com.t3pyxl.glitchcontrols.mixin;
 
 import net.minecraft.entity.Entity;
-import net.minecraft.entity.effect.StatusEffectInstance;
-import net.minecraft.entity.effect.StatusEffects;
 import net.minecraft.network.packet.c2s.play.PlayerActionC2SPacket;
+import net.minecraft.network.packet.c2s.play.PlayerMoveC2SPacket;
 import net.minecraft.scoreboard.ReadableScoreboardScore;
 import net.minecraft.scoreboard.ScoreHolder;
 import net.minecraft.scoreboard.ScoreboardObjective;
@@ -28,15 +28,18 @@ import java.util.UUID;
 public abstract class ServerPlayNetworkHandlerMixin {
 
     private static final long FREEZE_COOLDOWN_MS = 15_000L;
-    private static final long SOUL_SPLIT_COOLDOWN_MS = 30_000L;
+    private static final long SWAP_COOLDOWN_MS = 30_000L;
+    private static final long FREEZE_DURATION_MS = 3_000L;
     private static final double TARGET_RANGE = 16.0;
 
     private static final Map<UUID, Long> FREEZE_READY_AT = new HashMap<>();
-    private static final Map<UUID, Long> SOUL_SPLIT_READY_AT = new HashMap<>();
+    private static final Map<UUID, Long> SWAP_READY_AT = new HashMap<>();
+    private static final Map<UUID, Long> FROZEN_UNTIL = new HashMap<>();
 
     @Shadow
     public ServerPlayerEntity player;
 
+    // F activates Slot 1; Shift + F activates Slot 2.
     @Inject(method = "onPlayerAction", at = @At("HEAD"), cancellable = true)
     private void glitchcontrols$handleOffhandKey(
             PlayerActionC2SPacket packet, CallbackInfo ci) {
@@ -45,14 +48,41 @@ public abstract class ServerPlayNetworkHandlerMixin {
             return;
         }
 
-        // Prevent the normal offhand swap.
         ci.cancel();
 
         int slot = this.player.isSneaking() ? 2 : 1;
         activateStoredGlitch(this.player, slot);
     }
 
-    private static void activateStoredGlitch(ServerPlayerEntity user, int slot) {
+    // Prevent frozen players from moving for the duration.
+    @Inject(method = "onPlayerMove", at = @At("HEAD"), cancellable = true)
+    private void glitchcontrols$freezeMovement(
+            PlayerMoveC2SPacket packet, CallbackInfo ci) {
+
+        UUID uuid = this.player.getUuid();
+        Long frozenUntil = FROZEN_UNTIL.get(uuid);
+
+        if (frozenUntil == null) {
+            return;
+        }
+
+        if (System.currentTimeMillis() >= frozenUntil) {
+            FROZEN_UNTIL.remove(uuid);
+            return;
+        }
+
+        ci.cancel();
+
+        // Correct the player's client position.
+        this.player.requestTeleport(
+                this.player.getX(),
+                this.player.getY(),
+                this.player.getZ()
+        );
+    }
+
+    private static void activateStoredGlitch(
+            ServerPlayerEntity user, int slot) {
 
         var server = user.getEntityWorld().getServer();
         if (server == null) return;
@@ -87,10 +117,12 @@ public abstract class ServerPlayNetworkHandlerMixin {
             return;
         }
 
+        // 2 = Freeze Glitch
+        // 1 = Swap Glitch
         if (glitchId == 2) {
             activateFreeze(user);
         } else if (glitchId == 1) {
-            activateSoulSplitter(user);
+            activateSwap(user);
         } else {
             user.sendMessage(
                     Text.literal("§cUnknown Glitch in Slot " + slot + "."),
@@ -119,31 +151,15 @@ public abstract class ServerPlayNetworkHandlerMixin {
             return;
         }
 
-        target.addStatusEffect(
-                new StatusEffectInstance(
-                        StatusEffects.SLOWNESS,
-                        60,
-                        255,
-                        false,
-                        false,
-                        true
-                ),
-                user
+        FROZEN_UNTIL.put(
+                target.getUuid(),
+                now + FREEZE_DURATION_MS
         );
 
-        target.addStatusEffect(
-                new StatusEffectInstance(
-                        StatusEffects.BLINDNESS,
-                        60,
-                        0,
-                        false,
-                        false,
-                        true
-                ),
-                user
+        FREEZE_READY_AT.put(
+                user.getUuid(),
+                now + FREEZE_COOLDOWN_MS
         );
-
-        FREEZE_READY_AT.put(user.getUuid(), now + FREEZE_COOLDOWN_MS);
 
         user.sendMessage(
                 Text.literal("§b❄ Freeze Glitch hit "
@@ -153,19 +169,18 @@ public abstract class ServerPlayNetworkHandlerMixin {
         );
 
         target.sendMessage(
-                Text.literal("§bYou were frozen by "
-                        + user.getName().getString() + "!"),
+                Text.literal("§b❄ You have been frozen for 3 seconds!"),
                 true
         );
     }
 
-    private static void activateSoulSplitter(ServerPlayerEntity user) {
+    private static void activateSwap(ServerPlayerEntity user) {
 
         long now = System.currentTimeMillis();
-        long readyAt = SOUL_SPLIT_READY_AT.getOrDefault(user.getUuid(), 0L);
+        long readyAt = SWAP_READY_AT.getOrDefault(user.getUuid(), 0L);
 
         if (readyAt > now) {
-            sendCooldown(user, "Soul Splitter", readyAt - now);
+            sendCooldown(user, "Swap", readyAt - now);
             return;
         }
 
@@ -179,27 +194,33 @@ public abstract class ServerPlayNetworkHandlerMixin {
             return;
         }
 
-        // Average both players' current health.
-        float sharedHealth =
-                (user.getHealth() + target.getHealth()) / 2.0F;
+        // Save both complete positions before teleporting either player.
+        double userX = user.getX();
+        double userY = user.getY();
+        double userZ = user.getZ();
 
-        user.setHealth(Math.min(sharedHealth, user.getMaxHealth()));
-        target.setHealth(Math.min(sharedHealth, target.getMaxHealth()));
+        double targetX = target.getX();
+        double targetY = target.getY();
+        double targetZ = target.getZ();
 
-        SOUL_SPLIT_READY_AT.put(
+        // Exchange positions, including vertical height.
+        user.requestTeleport(targetX, targetY, targetZ);
+        target.requestTeleport(userX, userY, userZ);
+
+        SWAP_READY_AT.put(
                 user.getUuid(),
-                now + SOUL_SPLIT_COOLDOWN_MS
+                now + SWAP_COOLDOWN_MS
         );
 
         user.sendMessage(
-                Text.literal("§d✦ Soul Splitter linked your health with "
+                Text.literal("§d✦ Swapped positions with "
                         + target.getName().getString()
                         + "! §7(30s cooldown)"),
                 true
         );
 
         target.sendMessage(
-                Text.literal("§dYour soul was split with "
+                Text.literal("§d✦ Your position was swapped with "
                         + user.getName().getString() + "!"),
                 true
         );
@@ -246,7 +267,7 @@ public abstract class ServerPlayNetworkHandlerMixin {
 
         if (closest == null) return null;
 
-        // Prevent targeting through solid blocks.
+        // Do not target through solid blocks.
         HitResult blockHit = user.raycast(TARGET_RANGE, 1.0F, false);
 
         if (blockHit.getType() == HitResult.Type.BLOCK) {
