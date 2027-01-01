@@ -1,4 +1,3 @@
-
 name: Build GlitchControls
 
 on:
@@ -24,13 +23,15 @@ jobs:
           java-version: '21'
 
       - name: Make Gradle executable
+        working-directory: GlitchControls
         run: chmod +x gradlew
 
       - name: Build Fabric mod
+        working-directory: GlitchControls
         run: ./gradlew build
 
       - name: Upload mod JAR
         uses: actions/upload-artifact@v4
         with:
           name: GlitchControls
-          path: build/libs/*.jar
+          path: GlitchControls/build/libs/*.jar
